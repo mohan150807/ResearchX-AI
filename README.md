@@ -51,3 +51,4 @@ ResearchX AI is a state-of-the-art multi-agent research automation and workspace
   npm run build
   npm start
   ```
+live website https://researchx-ai-5886.ai.studio/
