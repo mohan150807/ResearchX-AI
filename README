@@ -1,0 +1,42 @@
+Update my GitHub repository README.md for my project **ResearchX AI – AI-Powered Scientific Research Automation and Multi-Agent System**.
+
+### Important: Add Live Website
+
+Live Website URL:
+https://researchx-ai-5886.ai.studio/
+
+### Requirements
+
+1. Add an attractive **🚀 Live Demo** section near the top of README.md.
+2. Add a clickable, professional Live Demo button using a Shields.io badge.
+3. Make the button open the live website in a new browser tab.
+4. Add a project overview explaining ResearchX AI.
+5. Document all seven AI agents:
+   - Research Lead Agent
+   - Literature Review Agent
+   - Data Preparation Agent
+   - Hypothesis Generation Agent
+   - Experiment Agent
+   - Critic / Validation Agent
+   - Report Generation Agent
+6. Include key features and project modules.
+7. Include system architecture and complete workflow.
+8. Include technology stack.
+9. Include installation and setup instructions.
+10. Include project screenshots section with placeholders.
+11. Add team information:
+    - Team Name: AXYYM (Axiom)
+    - Project Name: ResearchX AI
+12. Add future enhancements and license sections.
+
+### Design Requirements
+- Professional GitHub README design.
+- Attractive headings and emojis.
+- Clear Markdown formatting.
+- Add navigation links (Table of Contents).
+- Add badges for Python, AI, Machine Learning and Multi-Agent System.
+- Make the Live Demo button highly visible.
+- Ensure all links are clickable.
+- Do not invent implementation details or claim features are working unless verified.
+
+**Final instruction:** Update the existing README.md without deleting important existing project information. Make the live website link the first major feature visitors see.
