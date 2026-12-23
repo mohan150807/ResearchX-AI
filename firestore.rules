@@ -1,0 +1,321 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isProjectOwner(projectId) {
+      return isSignedIn()
+        && existsAfter(/databases/$(database)/documents/projects/$(projectId))
+        && getAfter(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid;
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 120));
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap) ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'citationStyle', 'reasoningDepth',
+          'autoValidate', 'maxRevisions', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'photoURL', 'citationStyle',
+          'reasoningDepth', 'autoValidate', 'maxRevisions', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 600))
+        && data.citationStyle is string && data.citationStyle in ['APA', 'IEEE', 'Vancouver']
+        && data.reasoningDepth is string && data.reasoningDepth in ['low', 'medium', 'high']
+        && data.autoValidate is bool
+        && data.maxRevisions is number && data.maxRevisions >= 0 && data.maxRevisions <= 5
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data, projectId) {
+      return data.keys().hasAll([
+          'projectId', 'ownerId', 'title', 'researchQuestion', 'objectives',
+          'constraints', 'domain', 'status', 'targetVariable', 'predictorVariables',
+          'revisionCount', 'humanApproved', 'reportTitle', 'reportMarkdown',
+          'humanNotes', 'isDemo', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'projectId', 'ownerId', 'title', 'researchQuestion', 'objectives',
+          'constraints', 'domain', 'status', 'targetVariable', 'predictorVariables',
+          'revisionCount', 'humanApproved', 'approvedAt', 'reportTitle',
+          'reportMarkdown', 'humanNotes', 'isDemo', 'createdAt', 'updatedAt'
+        ])
+        && data.projectId is string && data.projectId == projectId && isValidId(data.projectId)
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 200
+        && data.researchQuestion is string && data.researchQuestion.size() >= 5 && data.researchQuestion.size() <= 2000
+        && data.objectives is string && data.objectives.size() <= 2000
+        && data.constraints is string && data.constraints.size() <= 1000
+        && data.domain is string && data.domain.size() <= 100
+        && data.status is string && data.status in ['draft', 'running', 'completed', 'revision_required', 'approved', 'archived', 'failed']
+        && data.targetVariable is string && data.targetVariable.size() <= 120
+        && isValidStringList(data.predictorVariables, 12)
+        && data.revisionCount is number && data.revisionCount >= 0 && data.revisionCount <= 10
+        && data.humanApproved is bool
+        && (!('approvedAt' in data) || data.approvedAt is timestamp)
+        && data.reportTitle is string && data.reportTitle.size() <= 250
+        && data.reportMarkdown is string && data.reportMarkdown.size() <= 250000
+        && data.humanNotes is string && data.humanNotes.size() <= 10000
+        && data.isDemo is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAgentState(data, projectId, agentId) {
+      return data.keys().hasAll([
+          'agentId', 'projectId', 'ownerId', 'agentName', 'role', 'status',
+          'summary', 'outputData', 'errorMessage', 'durationMs', 'attempt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'agentId', 'projectId', 'ownerId', 'agentName', 'role', 'status',
+          'summary', 'outputData', 'errorMessage', 'durationMs', 'attempt', 'updatedAt'
+        ])
+        && data.agentId is string && data.agentId == agentId
+        && data.agentId in ['lead', 'literature', 'data', 'hypothesis', 'experiment', 'critic', 'report']
+        && data.projectId is string && data.projectId == projectId && isValidId(data.projectId)
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.agentName is string && data.agentName.size() >= 1 && data.agentName.size() <= 120
+        && data.role is string && data.role.size() <= 300
+        && data.status is string && data.status in ['waiting', 'running', 'completed', 'revision_required', 'approved', 'failed']
+        && data.summary is string && data.summary.size() <= 60000
+        && data.outputData is map
+        && data.errorMessage is string && data.errorMessage.size() <= 2000
+        && data.durationMs is number && data.durationMs >= 0 && data.durationMs <= 600000
+        && data.attempt is number && data.attempt >= 0 && data.attempt <= 20
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDocument(data, projectId, docId) {
+      return data.keys().hasAll([
+          'docId', 'projectId', 'ownerId', 'name', 'fileType', 'sizeBytes',
+          'rowCount', 'columnNames', 'extractedText', 'analysisMap', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'docId', 'projectId', 'ownerId', 'name', 'fileType', 'sizeBytes',
+          'rowCount', 'columnNames', 'extractedText', 'analysisMap', 'createdAt'
+        ])
+        && data.docId is string && data.docId == docId && isValidId(data.docId)
+        && data.projectId is string && data.projectId == projectId && isValidId(data.projectId)
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.fileType is string && data.fileType in ['csv', 'pdf', 'txt', 'md', 'json']
+        && data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 20000000
+        && data.rowCount is number && data.rowCount >= 0 && data.rowCount <= 100000
+        && isValidStringList(data.columnNames, 50)
+        && data.extractedText is string && data.extractedText.size() <= 180000
+        && data.analysisMap is map
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMessage(data, projectId, messageId) {
+      return data.keys().hasAll(['messageId', 'projectId', 'ownerId', 'role', 'content', 'createdAt'])
+        && data.keys().hasOnly(['messageId', 'projectId', 'ownerId', 'role', 'content', 'createdAt'])
+        && data.messageId is string && data.messageId == messageId && isValidId(data.messageId)
+        && data.projectId is string && data.projectId == projectId && isValidId(data.projectId)
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.role is string && data.role in ['user', 'assistant']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 60000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data, projectId, logId) {
+      return data.keys().hasAll([
+          'logId', 'projectId', 'ownerId', 'agentId', 'action',
+          'status', 'detail', 'modelUsed', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'logId', 'projectId', 'ownerId', 'agentId', 'action',
+          'status', 'detail', 'modelUsed', 'createdAt'
+        ])
+        && data.logId is string && data.logId == logId && isValidId(data.logId)
+        && data.projectId is string && data.projectId == projectId && isValidId(data.projectId)
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.agentId is string && data.agentId.size() <= 64
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 120
+        && data.status is string && data.status.size() <= 50
+        && data.detail is string && data.detail.size() <= 2000
+        && data.modelUsed is string && data.modelUsed.size() <= 100
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // PII Isolation: Only the owner can read or write their own profile
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'photoURL', 'citationStyle', 'reasoningDepth',
+          'autoValidate', 'maxRevisions', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Research Projects
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && isSignedIn() && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerified()
+        && isValidId(projectId)
+        && isValidProject(incoming(), projectId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(projectId)
+        && isValidProject(incoming(), projectId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().projectId == existing().projectId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update project brief or variables
+          (existing().status != 'archived' && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'researchQuestion', 'objectives', 'constraints', 'domain',
+            'targetVariable', 'predictorVariables', 'updatedAt'
+          ])) ||
+          // Action: Pipeline execution status / report draft sync
+          (existing().status != 'archived' && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'revisionCount', 'reportTitle', 'reportMarkdown', 'humanNotes', 'updatedAt'
+          ])) ||
+          // Action: Human approval gate
+          (existing().status != 'archived' && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'humanApproved', 'approvedAt', 'reportTitle', 'reportMarkdown', 'humanNotes', 'updatedAt'
+          ])) ||
+          // Action: Archive / restore project
+          (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && incoming().status in ['archived', 'draft', 'completed', 'approved'])
+        );
+
+      allow delete: if isVerified() && isValidId(projectId) && existing().ownerId == request.auth.uid;
+
+      // Subcollection: Seven Specialized AI Agents
+      match /agents/{agentId} {
+        allow get: if isValidId(projectId) && isValidId(agentId) && isSignedIn() && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(projectId)
+          && isValidId(agentId)
+          && isValidAgentState(incoming(), projectId, agentId)
+          && incoming().updatedAt == request.time
+          && isProjectOwner(projectId);
+        allow update: if isVerified()
+          && isValidId(projectId)
+          && isValidId(agentId)
+          && isValidAgentState(incoming(), projectId, agentId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().projectId == existing().projectId
+          && incoming().agentId == existing().agentId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'summary', 'outputData', 'errorMessage', 'durationMs', 'attempt', 'updatedAt'
+          ]);
+        allow delete: if isVerified() && isValidId(projectId) && isValidId(agentId) && existing().ownerId == request.auth.uid;
+      }
+
+      // Subcollection: Uploaded Documents & Datasets
+      match /documents/{docId} {
+        allow get: if isValidId(projectId) && isValidId(docId) && isSignedIn() && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(projectId)
+          && isValidId(docId)
+          && isValidDocument(incoming(), projectId, docId)
+          && incoming().createdAt == request.time
+          && isProjectOwner(projectId);
+        allow update: if isVerified()
+          && isValidId(projectId)
+          && isValidId(docId)
+          && isValidDocument(incoming(), projectId, docId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().projectId == existing().projectId
+          && incoming().docId == existing().docId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['analysisMap', 'rowCount', 'columnNames', 'extractedText']);
+        allow delete: if isVerified() && isValidId(projectId) && isValidId(docId) && existing().ownerId == request.auth.uid;
+      }
+
+      // Subcollection: Project-scoped AI Research Chat Messages
+      match /messages/{messageId} {
+        allow get: if isValidId(projectId) && isValidId(messageId) && isSignedIn() && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(projectId)
+          && isValidId(messageId)
+          && isValidMessage(incoming(), projectId, messageId)
+          && incoming().createdAt == request.time
+          && isProjectOwner(projectId);
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(projectId) && isValidId(messageId) && existing().ownerId == request.auth.uid;
+      }
+
+      // Subcollection: Immutable Audit Logs
+      match /auditLogs/{logId} {
+        allow get: if isValidId(projectId) && isValidId(logId) && isSignedIn() && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(projectId)
+          && isValidAuditLog(incoming(), projectId, logId)
+          && incoming().createdAt == request.time
+          && isProjectOwner(projectId);
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(projectId) && isValidId(logId) && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

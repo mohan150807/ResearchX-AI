@@ -1,0 +1,8 @@
+{
+  "name": "Remix ResearchX AI",
+  "description": "AI-powered scientific research automation and seven-agent collaborative platform by AXYYM (AXIOM) with real literature search, statistical OLS regression, critique loops, and exportable reports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
